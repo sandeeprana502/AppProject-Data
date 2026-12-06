@@ -16,7 +16,7 @@ sources.json --> fetch_news.py --> data/news.json ------> summarize_news.py --> 
 | File | Purpose |
 |---|---|
 | `sources.json` | Source list and settings. Edit this to add, remove or fix a source or category |
-| `fetch_news.py` | Fetch, clean, tag, remove near-duplicate stories, keep the last 21 days, mark new IDs |
+| `fetch_news.py` | Fetch, clean, tag, remove near-duplicate stories, keep up to 7 days, mark new IDs |
 | `summarize_news.py` | Read article text, ask the AI, validate, cache, build the app feed |
 | `requirements.txt` | Python libraries (`requests`, `feedparser`, `trafilatura`) |
 | `.github/workflows/*.yml` | Schedule (`17 */3 * * *`, UTC) and the manual **Run workflow** button |
@@ -50,13 +50,13 @@ Each entry in `sources.json` has `name`, `category`, `type`, `url`, `licence` (`
 | Runtime | Ollama on the GitHub Actions runner (no AI API key) |
 | Model | `llama3.2:3b` |
 
-Each fetch marks newly added or source-updated open-license stories in `data/news.json`. Only queued stories published (or first added, when publication date is unavailable) within the last 7 days are sent for summarization; older stories remain in the news feed but are skipped for AI processing. Eligible stories are summarized in batches of 10; failed model calls are split into smaller batches and retried. Previously fetched stories are skipped and their cached summaries are reused. Existing Gemini summaries are not regenerated. Accepted results are saved in `data/ai_summaries.json`; a source headline or description change queues that story again. If the model still fails, the workflow fails without committing, so the new stories are retried next run. If the source text is insufficient or the answer is rejected, a complete 40-50 word source description may be used (`summary_by: extract`); otherwise the article is omitted.
+Each workflow fetch marks newly added or source-updated open-license stories in `data/news.json`. The workflow commits the fetched baseline before starting Ollama, so a failed or canceled summarization run does not cause the same stories to be queued again; the next run summarizes only stories newly fetched or changed in that run. If `news.json` is missing, the first run creates a baseline without queueing all existing feed entries; subsequent runs queue only new or changed stories. Articles are retained for up to 7 days in `news.json`, `ai_summaries.json`, and `summarized_news.json` (a shorter source-specific limit still applies). Eligible stories are summarized in batches of 10; failed model calls are split into smaller batches and retried. Previously fetched stories are skipped and their cached summaries are reused. Existing Gemini summaries are not regenerated. Accepted results are saved in `data/ai_summaries.json`. If the source text is insufficient or the answer is rejected, a complete 40-50 word source description may be used (`summary_by: extract`); otherwise the article is omitted.
 
 To check what you got, look at `summary_by` on each article, not at `provider` at the top of the file.
 
 The workflow caches the model files between jobs and skips model setup when no new stories are found. The first run with new stories downloads about 2 GB; cache eviction or a changed model tag requires another download. To use the smaller 1B model, change `OLLAMA_MODEL` to `llama3.2:1b` in `.github/workflows/fetch.yml` (about 1.3 GB); 3B is the default for better instruction following and summaries. The runner uses CPU inference, and the workflow allows up to 360 minutes (6 hours) per job.
 
-Stories stay in the feed for 21 days by default. NASA Earth Observatory's two feeds have a 180-day `max_age_days` override. Other per-source `max_age_days` values in `sources.json` can also change the window. Stories 2 or 10 days old are retained; older ones age out on a successful fetch after their source's limit.
+Stories stay in the feed for up to 7 days. A source may have a shorter `max_age_days` value in `sources.json`; longer source overrides are capped at 7 days. Older stories and their cached summaries are pruned on the next successful fetch.
 
 ## Article fields
 
